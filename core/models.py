@@ -789,3 +789,184 @@ class ReinforcementFeedbackResponse(BaseModel):
         description="ISO 8601 timestamp of feedback processing",
         json_schema_extra={"example": "2026-01-18T10:30:45Z"}
     )
+
+
+# ============================================================================
+# MORTGAGE MAX AGENT - REQUEST / RESPONSE MODELS
+# ============================================================================
+
+class MortgageMaxRequest(BaseModel):
+    """
+    **Mortgage Maximum Amount Request**
+
+    Financial profile used to calculate the largest mortgage loan a borrower
+    can qualify for under standard conventional underwriting guidelines:
+
+    - **Front-end (housing) DTI ≤ 28 %** of gross monthly income
+    - **Back-end (total) DTI ≤ 43 %** of gross monthly income
+    - Credit score ≥ 620 required for approval
+
+    All monetary values are in **USD**.
+    """
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "summary": "Standard 30-year qualification",
+                    "value": {
+                        "annual_income": 120000,
+                        "monthly_debts": 500,
+                        "credit_score": 740,
+                        "down_payment": 50000,
+                        "loan_term_years": 30,
+                    },
+                },
+                {
+                    "summary": "15-year loan with higher debts",
+                    "value": {
+                        "annual_income": 95000,
+                        "monthly_debts": 800,
+                        "credit_score": 680,
+                        "down_payment": 30000,
+                        "loan_term_years": 15,
+                    },
+                },
+            ]
+        }
+    )
+
+    annual_income: float = Field(
+        ...,
+        gt=0,
+        description="Gross annual income in USD (before taxes).",
+        json_schema_extra={"example": 120000},
+    )
+
+    monthly_debts: float = Field(
+        default=0.0,
+        ge=0,
+        description=(
+            "Total existing monthly debt obligations in USD "
+            "(car payments, student loans, credit-card minimums, etc.)."
+        ),
+        json_schema_extra={"example": 500},
+    )
+
+    credit_score: int = Field(
+        ...,
+        ge=300,
+        le=850,
+        description=(
+            "FICO credit score (300–850). "
+            "Scores below 620 will not be approved."
+        ),
+        json_schema_extra={"example": 740},
+    )
+
+    down_payment: float = Field(
+        default=0.0,
+        ge=0,
+        description="Cash available for the down payment in USD.",
+        json_schema_extra={"example": 50000},
+    )
+
+    loan_term_years: int = Field(
+        default=30,
+        description="Amortisation term in years. Accepted values: 15 or 30.",
+        json_schema_extra={"example": 30},
+    )
+
+
+class MortgageMaxResponse(BaseModel):
+    """
+    **Mortgage Maximum Amount Response**
+
+    Result of the maximum-mortgage calculation, including the approved loan
+    amount, estimated monthly payment, the interest rate applied, and a full
+    audit trail explaining which underwriting rule was the binding constraint.
+    """
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "max_loan_amount": 320450.75,
+                "monthly_payment": 2126.67,
+                "annual_interest_rate": 0.0675,
+                "loan_term_years": 30,
+                "limiting_factor": "front_end_dti",
+                "front_end_max_payment": 2800.00,
+                "back_end_max_payment": 3260.00,
+                "details": {
+                    "gross_monthly_income": 10000.0,
+                    "annual_interest_rate_pct": 6.75,
+                    "loan_term_months": 360,
+                    "front_end_ratio": 0.28,
+                    "back_end_ratio": 0.43,
+                    "max_monthly_payment_used": 2800.0,
+                    "total_loan_plus_down_payment": 370450.75,
+                },
+            }
+        }
+    )
+
+    max_loan_amount: float = Field(
+        ...,
+        description="Maximum principal (loan amount) the borrower qualifies for (USD).",
+        json_schema_extra={"example": 320450.75},
+    )
+
+    monthly_payment: float = Field(
+        ...,
+        description="Estimated monthly principal + interest payment at ``max_loan_amount`` (USD).",
+        json_schema_extra={"example": 2126.67},
+    )
+
+    annual_interest_rate: float = Field(
+        ...,
+        description="Annual interest rate applied, based on credit score (e.g. 0.0675 = 6.75 %).",
+        json_schema_extra={"example": 0.0675},
+    )
+
+    loan_term_years: int = Field(
+        ...,
+        description="Amortisation term used in the calculation (years).",
+        json_schema_extra={"example": 30},
+    )
+
+    limiting_factor: str = Field(
+        ...,
+        description=(
+            "Which underwriting rule was the binding constraint: "
+            "``'front_end_dti'`` (28 % housing ratio) or "
+            "``'back_end_dti'`` (43 % total-debt ratio)."
+        ),
+        json_schema_extra={"example": "front_end_dti"},
+    )
+
+    front_end_max_payment: float = Field(
+        ...,
+        description="Maximum monthly housing payment allowed under the front-end (28 %) rule (USD).",
+        json_schema_extra={"example": 2800.00},
+    )
+
+    back_end_max_payment: float = Field(
+        ...,
+        description=(
+            "Maximum monthly housing payment allowed under the back-end (43 %) rule "
+            "after subtracting existing debts (USD)."
+        ),
+        json_schema_extra={"example": 3260.00},
+    )
+
+    details: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Full audit trail: gross income, rate used, ratio limits, total purchase power, etc.",
+        json_schema_extra={
+            "example": {
+                "gross_monthly_income": 10000.0,
+                "annual_interest_rate_pct": 6.75,
+                "loan_term_months": 360,
+            }
+        },
+    )

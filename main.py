@@ -63,7 +63,14 @@ from core.models import (
     FeedbackResponse,
     ReinforcementFeedbackRequest,
     ReinforcementFeedbackResponse,
+    MortgageMaxRequest,
+    MortgageMaxResponse,
 )
+
+# Mortgage Max Agent Service
+from core.mortgage_agent import MortgageMaxAgentService
+
+_mortgage_agent = MortgageMaxAgentService()
 
 # Configure logging
 logging.basicConfig(
@@ -232,6 +239,10 @@ Then visit the interactive documentation at `/docs` (Swagger UI) or `/redoc` (Re
         {
             "name": "Intent Resolution",
             "description": "Core intent resolution operations - The primary API for user input interpretation"
+        },
+        {
+            "name": "Mortgage",
+            "description": "Mortgage Max Agent - Calculate maximum mortgage qualification amount"
         },
         {
             "name": "System",
@@ -871,6 +882,96 @@ async def value_error_handler(request, exc):
 
 
 # ============================================================================
+# MORTGAGE MAX AGENT
+# ============================================================================
+
+@app.post(
+    "/mortgage/max-amount",
+    tags=["Mortgage"],
+    summary="Calculate Maximum Mortgage Amount",
+    description="""
+**Mortgage Max Agent Service**
+
+Calculates the largest mortgage loan a borrower qualifies for under
+standard conventional underwriting guidelines:
+
+- **Front-end DTI ≤ 28 %** — monthly housing payment ≤ 28 % of gross monthly income
+- **Back-end DTI ≤ 43 %** — all monthly debts ≤ 43 % of gross monthly income
+- **Minimum credit score 620** — required for approval
+- **Interest rate** determined by credit score band (6.5 % – 8.0 %)
+
+### Example
+
+```json
+{
+  "annual_income": 120000,
+  "monthly_debts": 500,
+  "credit_score": 740,
+  "down_payment": 50000,
+  "loan_term_years": 30
+}
+```
+
+### Result
+
+The response includes the maximum loan amount, the estimated monthly
+payment, which DTI rule was the binding constraint, and a complete
+audit trail for compliance and transparency.
+""",
+    response_model=MortgageMaxResponse,
+    response_description="Maximum mortgage amount with full underwriting audit trail",
+)
+async def calculate_max_mortgage(request: MortgageMaxRequest) -> MortgageMaxResponse:
+    """
+    Calculate the maximum mortgage loan amount a borrower qualifies for.
+
+    Applies both front-end (28 %) and back-end (43 %) DTI rules and returns
+    the lower of the two qualifying amounts together with a full audit trail.
+
+    Args:
+        request: Borrower financial profile (income, debts, credit score, etc.)
+
+    Returns:
+        MortgageMaxResponse with max loan amount and underwriting details.
+
+    Raises:
+        422: If input fails validation (e.g. credit score < 300).
+        400: If the borrower does not meet minimum approval criteria.
+    """
+    try:
+        result = _mortgage_agent.calculate(
+            annual_income=request.annual_income,
+            monthly_debts=request.monthly_debts,
+            credit_score=request.credit_score,
+            down_payment=request.down_payment,
+            loan_term_years=request.loan_term_years,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    logger.info(
+        "Mortgage max calculated: loan=%.2f, rate=%.4f, limiting=%s",
+        result.max_loan_amount,
+        result.annual_interest_rate,
+        result.limiting_factor,
+    )
+
+    return MortgageMaxResponse(
+        max_loan_amount=result.max_loan_amount,
+        monthly_payment=result.monthly_payment,
+        annual_interest_rate=result.annual_interest_rate,
+        loan_term_years=result.loan_term_years,
+        limiting_factor=result.limiting_factor,
+        front_end_max_payment=result.front_end_max_payment,
+        back_end_max_payment=result.back_end_max_payment,
+        details=result.details,
+    )
+
+
+# ============================================================================
 # ROOT ENDPOINT
 # ============================================================================
 
@@ -896,6 +997,7 @@ async def root():
             "health": "/health",
             "resolve": "/resolve-intent",
             "factors": "/factors",
+            "mortgage_max": "/mortgage/max-amount",
         },
         "source": "https://github.com/vineeth1169/SPHOTA.AI",
     }
